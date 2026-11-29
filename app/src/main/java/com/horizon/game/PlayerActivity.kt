@@ -12,9 +12,23 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Slider
+import android.content.SharedPreferences
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,8 +87,7 @@ class PlayerActivity : ComponentActivity() {
                     Text(status, color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
                 } else {
                     AndroidView(factory = { r }, modifier = Modifier.fillMaxSize())
-                    Controls(r, platform)
-                    PadButton("✕", 0, null, Modifier.align(Alignment.TopCenter).padding(top = 6.dp), 36.dp) { finish() }
+                    PlayerUi(r, platform, getSharedPreferences("player", MODE_PRIVATE)) { finish() }
                 }
             }
         }
@@ -166,30 +179,203 @@ class PlayerActivity : ComponentActivity() {
     }
 }
 
+private const val UP = KeyEvent.KEYCODE_DPAD_UP
+private const val DOWN = KeyEvent.KEYCODE_DPAD_DOWN
+private const val LEFT = KeyEvent.KEYCODE_DPAD_LEFT
+private const val RIGHT = KeyEvent.KEYCODE_DPAD_RIGHT
+
+/** Manette à l'écran + menu de pause. Les réglages sont mémorisés. */
 @Composable
-private fun Controls(r: GLRetroView, platform: Platform) {
-    val b = 52.dp
-    Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp)) {
-        // Épaules
-        PadButton("L", KeyEvent.KEYCODE_BUTTON_L1, r, Modifier.align(Alignment.TopStart), 46.dp)
-        PadButton("R", KeyEvent.KEYCODE_BUTTON_R1, r, Modifier.align(Alignment.TopEnd), 46.dp)
-        // Croix directionnelle
-        Box(Modifier.align(Alignment.BottomStart).size(b * 3)) {
-            PadButton("▲", KeyEvent.KEYCODE_DPAD_UP, r, Modifier.align(Alignment.TopCenter), b)
-            PadButton("▼", KeyEvent.KEYCODE_DPAD_DOWN, r, Modifier.align(Alignment.BottomCenter), b)
-            PadButton("◀", KeyEvent.KEYCODE_DPAD_LEFT, r, Modifier.align(Alignment.CenterStart), b)
-            PadButton("▶", KeyEvent.KEYCODE_DPAD_RIGHT, r, Modifier.align(Alignment.CenterEnd), b)
+private fun PlayerUi(r: GLRetroView, platform: Platform, prefs: SharedPreferences, onQuit: () -> Unit) {
+    var alpha by remember { mutableStateOf(prefs.getFloat("alpha", 0.55f)) }
+    var haptic by remember { mutableStateOf(prefs.getBoolean("haptic", true)) }
+    var touchOn by remember { mutableStateOf(prefs.getBoolean("touch", true)) }
+    // Par défaut : stick pour PSP/PS1/DS, croix pour les consoles 2D.
+    val stickDefault = platform == Platform.PSP || platform == Platform.PS1
+    var useStick by remember { mutableStateOf(prefs.getBoolean("stick_${platform.name}", stickDefault)) }
+    var menu by remember { mutableStateOf(false) }
+    fun save() = prefs.edit().putFloat("alpha", alpha).putBoolean("haptic", haptic).putBoolean("touch", touchOn)
+        .putBoolean("stick_${platform.name}", useStick).apply()
+
+    Box(Modifier.fillMaxSize()) {
+        if (touchOn) {
+            val a = alpha
+            val dual = platform == Platform.PS1
+            val hasShoulders = platform != Platform.NES
+            val b = 54.dp
+            Box(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp)) {
+                if (hasShoulders) {
+                    PadButton("L", KeyEvent.KEYCODE_BUTTON_L1, r, Modifier.align(Alignment.TopStart), 48.dp, a, haptic, pill = true)
+                    PadButton("R", KeyEvent.KEYCODE_BUTTON_R1, r, Modifier.align(Alignment.TopEnd), 48.dp, a, haptic, pill = true)
+                    if (dual) {
+                        PadButton("L2", KeyEvent.KEYCODE_BUTTON_L2, r, Modifier.align(Alignment.TopStart).padding(start = 64.dp), 48.dp, a, haptic, pill = true)
+                        PadButton("R2", KeyEvent.KEYCODE_BUTTON_R2, r, Modifier.align(Alignment.TopEnd).padding(end = 64.dp), 48.dp, a, haptic, pill = true)
+                    }
+                }
+                // Gauche : stick analogique ou croix
+                Box(Modifier.align(Alignment.BottomStart)) {
+                    if (useStick) Stick(r, GLRetroView.MOTION_SOURCE_ANALOG_LEFT, 150.dp, a, haptic)
+                    else DPad(r, 150.dp, a, haptic)
+                }
+                // Droite : boutons d'action en losange
+                Box(Modifier.align(Alignment.BottomEnd).size(b * 3 + 6.dp)) {
+                    PadButton("△", KeyEvent.KEYCODE_BUTTON_Y, r, Modifier.align(Alignment.TopCenter), b, a, haptic)
+                    PadButton("×", KeyEvent.KEYCODE_BUTTON_A, r, Modifier.align(Alignment.BottomCenter), b, a, haptic)
+                    PadButton("□", KeyEvent.KEYCODE_BUTTON_X, r, Modifier.align(Alignment.CenterStart), b, a, haptic)
+                    PadButton("○", KeyEvent.KEYCODE_BUTTON_B, r, Modifier.align(Alignment.CenterEnd), b, a, haptic)
+                }
+                // PS1 : deuxième stick, au-dessus des boutons d'action
+                if (dual) {
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)) {
+                        Stick(r, GLRetroView.MOTION_SOURCE_ANALOG_RIGHT, 110.dp, a, haptic)
+                    }
+                }
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = if (dual) 124.dp else 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    PadButton("Select", KeyEvent.KEYCODE_BUTTON_SELECT, r, Modifier, 34.dp, a, haptic, pill = true)
+                    PadButton("Start", KeyEvent.KEYCODE_BUTTON_START, r, Modifier, 34.dp, a, haptic, pill = true)
+                }
+            }
         }
-        // Boutons d'action
-        Box(Modifier.align(Alignment.BottomEnd).size(b * 3)) {
-            PadButton("△", KeyEvent.KEYCODE_BUTTON_Y, r, Modifier.align(Alignment.TopCenter), b)
-            PadButton("×", KeyEvent.KEYCODE_BUTTON_A, r, Modifier.align(Alignment.BottomCenter), b)
-            PadButton("□", KeyEvent.KEYCODE_BUTTON_X, r, Modifier.align(Alignment.CenterStart), b)
-            PadButton("○", KeyEvent.KEYCODE_BUTTON_B, r, Modifier.align(Alignment.CenterEnd), b)
+        // Menu
+        Box(
+            Modifier.align(Alignment.TopCenter).padding(top = 6.dp).clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.18f)).clickable { menu = true }
+                .padding(horizontal = 18.dp, vertical = 6.dp)
+        ) { Text("Menu", color = Color.White, fontSize = 13.sp) }
+
+        if (menu) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable { menu = false; save() }) {
+                Column(
+                    Modifier.align(Alignment.Center).width(340.dp).clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF14181F)).clickable(enabled = false) {}.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Pause", color = Color.White, fontSize = 20.sp)
+                    MenuItem("Reprendre") { menu = false; save() }
+                    MenuItem(if (touchOn) "Commandes tactiles : activées" else "Commandes tactiles : masquées") { touchOn = !touchOn }
+                    MenuItem(if (useStick) "Gauche : stick analogique (toucher pour la croix)" else "Gauche : croix (toucher pour le stick)") { useStick = !useStick }
+                    MenuItem(if (haptic) "Vibration : activée" else "Vibration : désactivée") { haptic = !haptic }
+                    Text("Transparence des commandes", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                    Slider(value = alpha, onValueChange = { alpha = it }, valueRange = 0.15f..0.9f)
+                    MenuItem("Redémarrer le jeu") { runCatching { r.reset() }; menu = false; save() }
+                    MenuItem("Quitter le jeu") { save(); onQuit() }
+                }
+            }
         }
-        // Select / Start
-        PadButton("Select", KeyEvent.KEYCODE_BUTTON_SELECT, r, Modifier.align(Alignment.BottomCenter).padding(end = 80.dp), 40.dp, wide = true)
-        PadButton("Start", KeyEvent.KEYCODE_BUTTON_START, r, Modifier.align(Alignment.BottomCenter).padding(start = 80.dp), 40.dp, wide = true)
+    }
+}
+
+@Composable
+private fun MenuItem(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp)
+    ) { Text(label, color = Color.White, fontSize = 14.sp) }
+}
+
+/** Stick analogique : le doigt glisse depuis n'importe quel point du cercle, la valeur va de -1 à 1. */
+@Composable
+private fun Stick(r: GLRetroView, source: Int, size: Dp, alpha: Float, haptic: Boolean) {
+    val view = LocalView.current
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        Modifier.size(size)
+            .pointerInput(source) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                    val radius = this.size.width / 2f * 0.62f
+                    fun move(p: Offset) {
+                        var v = p - c
+                        val len = v.getDistance()
+                        if (len > radius) v = v * (radius / len)
+                        knob = v
+                        r.sendMotionEvent(source, v.x / radius, v.y / radius, 0)
+                    }
+                    if (haptic) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    move(down.position)
+                    while (true) {
+                        val ch = awaitPointerEvent().changes.firstOrNull() ?: break
+                        if (!ch.pressed) break
+                        move(ch.position)
+                        ch.consume()
+                    }
+                    knob = Offset.Zero
+                    r.sendMotionEvent(source, 0f, 0f, 0)
+                }
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val c = Offset(this.size.width / 2f, this.size.height / 2f)
+            val rad = this.size.width / 2f
+            drawCircle(Color.White.copy(alpha = alpha * 0.30f), rad * 0.96f)
+            drawCircle(Color.White.copy(alpha = alpha * 0.8f), rad * 0.96f, style = Stroke(3f))
+            drawCircle(Color.White.copy(alpha = alpha * 1.1f), rad * 0.36f, c + knob)
+        }
+    }
+}
+
+/** Croix directionnelle : on peut glisser d'une direction à l'autre sans lever le doigt, diagonales comprises. */
+@Composable
+private fun DPad(r: GLRetroView, size: Dp, alpha: Float, haptic: Boolean) {
+    val view = LocalView.current
+    var mask by remember { mutableStateOf(0) }
+    val keys = intArrayOf(UP, DOWN, LEFT, RIGHT)
+    fun apply(m: Int) {
+        if (m == mask) return
+        for (i in 0..3) {
+            val bit = 1 shl i
+            val was = (mask and bit) != 0
+            val now = (m and bit) != 0
+            if (was != now) r.sendKeyEvent(if (now) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, keys[i], 0)
+        }
+        if (m != 0 && haptic) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        mask = m
+    }
+    Box(
+        Modifier.size(size).pointerInput(Unit) {
+            fun toMask(p: Offset): Int {
+                val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                val v = p - c
+                val d = v.getDistance()
+                if (d < this.size.width * 0.08f) return 0
+                val nx = v.x / d
+                val ny = v.y / d
+                var m = 0
+                if (ny < -0.38f) m = m or 1
+                if (ny > 0.38f) m = m or 2
+                if (nx < -0.38f) m = m or 4
+                if (nx > 0.38f) m = m or 8
+                return m
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                apply(toMask(down.position))
+                while (true) {
+                    val ch = awaitPointerEvent().changes.firstOrNull() ?: break
+                    if (!ch.pressed) break
+                    apply(toMask(ch.position))
+                    ch.consume()
+                }
+                apply(0)
+            }
+        }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val arm = w * 0.34f
+            val c = Offset(w / 2f, w / 2f)
+            fun bar(horizontal: Boolean, active: Boolean) {
+                val col = Color.White.copy(alpha = if (active) alpha * 1.6f else alpha * 0.5f)
+                if (horizontal) drawRoundRect(col, Offset(0f, c.y - arm / 2), androidx.compose.ui.geometry.Size(w, arm), androidx.compose.ui.geometry.CornerRadius(arm / 3))
+                else drawRoundRect(col, Offset(c.x - arm / 2, 0f), androidx.compose.ui.geometry.Size(arm, w), androidx.compose.ui.geometry.CornerRadius(arm / 3))
+            }
+            bar(true, (mask and 12) != 0)
+            bar(false, (mask and 3) != 0)
+        }
     }
 }
 
@@ -197,34 +383,34 @@ private fun Controls(r: GLRetroView, platform: Platform) {
 private fun PadButton(
     label: String,
     key: Int,
-    r: GLRetroView?,
+    r: GLRetroView,
     modifier: Modifier,
     size: Dp,
-    wide: Boolean = false,
-    onTap: (() -> Unit)? = null
+    alpha: Float,
+    haptic: Boolean,
+    pill: Boolean = false
 ) {
     var down by remember { mutableStateOf(false) }
-    val shape = if (wide) RoundedCornerShape(20.dp) else CircleShape
+    val view = LocalView.current
+    val shape = if (pill) RoundedCornerShape(50) else CircleShape
     Box(
         modifier
-            .then(if (wide) Modifier.size(width = 72.dp, height = size) else Modifier.size(size))
+            .then(if (pill) Modifier.size(width = if (label.length > 2) 72.dp else 64.dp, height = size) else Modifier.size(size))
             .clip(shape)
-            .background(Color.White.copy(alpha = if (down) 0.40f else 0.16f))
-            .pointerInput(key, r) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitFirstDown()
-                        down = true
-                        r?.sendKeyEvent(KeyEvent.ACTION_DOWN, key, 0)
-                        waitForUpOrCancellation()
-                        down = false
-                        r?.sendKeyEvent(KeyEvent.ACTION_UP, key, 0)
-                        onTap?.invoke()
-                    }
+            .background(Color.White.copy(alpha = if (down) (alpha + 0.30f).coerceAtMost(1f) else alpha * 0.45f))
+            .pointerInput(key) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    down = true
+                    if (haptic) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    r.sendKeyEvent(KeyEvent.ACTION_DOWN, key, 0)
+                    waitForUpOrCancellation()
+                    down = false
+                    r.sendKeyEvent(KeyEvent.ACTION_UP, key, 0)
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = if (wide) 12.sp else 18.sp)
+        Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = if (pill) 12.sp else 20.sp)
     }
 }
