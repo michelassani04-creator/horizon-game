@@ -460,7 +460,7 @@ private fun ControlCenter(
                 },
                 valueRange = 0.05f..1f
             )
-            GraphicsModePicker(appState.graphicsMode.value) { appState.setGraphicsMode(it) }
+            GraphicsModePicker(appState.graphicsMode.value, onChange = { appState.setGraphicsMode(it) })
             OsSwitchRow("Sons de l'interface", appState.soundsEnabled.value) { appState.setSounds(it) }
             OsSwitchRow("Notifications", appState.notificationsEnabled.value) { appState.setNotifications(it) }
             OsSwitchRow("Réduire les animations", appState.reduceAnimations.value) { appState.setReduceAnimations(it) }

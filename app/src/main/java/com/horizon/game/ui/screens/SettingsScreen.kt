@@ -85,7 +85,7 @@ fun SettingsScreen(
         ) {
             when (section) {
                 0 -> {
-                    GraphicsModePicker(appState.graphicsMode.value) { appState.setGraphicsMode(it) }
+                    GraphicsModePicker(appState.graphicsMode.value, onChange = { appState.setGraphicsMode(it) })
                     Text(
                         "Ce mode règle l'interface. Il s'appliquera aussi aux jeux quand le moteur de jeu HORIZON sera intégré.",
                         style = MaterialTheme.typography.bodyMedium,
