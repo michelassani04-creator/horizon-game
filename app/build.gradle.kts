@@ -16,8 +16,9 @@ android {
         applicationId = "com.horizon.game"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "0.8.0"
+        versionCode = 11
+        versionName = "0.9.0"
+        ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "API_URL", "\"$horizonApiUrl\"")
     }
 
@@ -43,6 +44,7 @@ android {
         buildConfig = true
     }
     packaging {
+        jniLibs.useLegacyPackaging = true
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
@@ -60,5 +62,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.security.crypto)
+    // Lecteur de jeux intégré (cœurs libretro) — GPL
+    implementation("com.github.Swordfish90:LibretroDroid:0.13.0")
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

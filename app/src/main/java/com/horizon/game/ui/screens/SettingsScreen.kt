@@ -161,7 +161,7 @@ fun SettingsScreen(
                 }
                 else -> {
                     Info("Application", "HORIZON GAME")
-                    Info("Version", "0.8.0")
+                    Info("Version", "0.9.0")
                     Info("Identifiant", "com.horizon.game")
                 }
             }

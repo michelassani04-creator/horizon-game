@@ -6,11 +6,25 @@ import android.content.Intent
 import android.net.Uri
 
 /** Consoles dont le joueur peut ajouter ses propres jeux, lancés par un émulateur déjà installé. */
-enum class Platform(val label: String, val emulators: List<String>, val emulatorName: String) {
-    PSP("PSP", listOf("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"), "PPSSPP"),
-    PS1("PlayStation", listOf("com.github.stenzek.duckstation"), "DuckStation"),
+enum class Platform(
+    val label: String,
+    val emulators: List<String>,
+    val emulatorName: String,
+    /** Identifiant du cœur intégré (libretro). Null = pas de lecteur intégré, on passe par un émulateur externe. */
+    val coreId: String? = null
+) {
+    PSP("PSP", listOf("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"), "PPSSPP", "ppsspp"),
+    PS1("PlayStation", listOf("com.github.stenzek.duckstation"), "DuckStation", "swanstation"),
+    NES("NES", emptyList(), "un émulateur NES", "fceumm"),
+    SNES("Super Nintendo", emptyList(), "un émulateur SNES", "snes9x"),
+    MEGADRIVE("Mega Drive", emptyList(), "un émulateur Mega Drive", "genesis_plus_gx"),
+    GBA("Game Boy / GBA", emptyList(), "un émulateur Game Boy", "mgba"),
+    NDS("Nintendo DS", emptyList(), "un émulateur DS", "melonds"),
     PS2("PlayStation 2", emptyList(), "un émulateur PS2"),
-    OTHER("Autre console", emptyList(), "un émulateur")
+    OTHER("Autre console", emptyList(), "un émulateur");
+
+    /** Nom du fichier du cœur dans le dossier des bibliothèques de l'application. */
+    val coreLib: String? get() = coreId?.let { "lib${it}_libretro_android.so" }
 }
 
 /** Un jeu que le joueur possède lui-même. HORIZON n'en fournit, n'en vend et n'en héberge aucun. */
@@ -49,6 +63,14 @@ object LocalGames {
      * sinon un message à montrer au joueur. L'émulateur décide s'il accepte d'ouvrir le fichier directement.
      */
     fun launch(context: Context, game: LocalGame): String? {
+        val lib = game.platform.coreLib
+        if (lib != null && java.io.File(context.applicationInfo.nativeLibraryDir, lib).exists()) {
+            context.startActivity(
+                Intent(context, com.horizon.game.PlayerActivity::class.java)
+                    .putExtra("uri", game.uri).putExtra("title", game.title).putExtra("platform", game.platform.name)
+            )
+            return null
+        }
         val uri = Uri.parse(game.uri)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/octet-stream")
