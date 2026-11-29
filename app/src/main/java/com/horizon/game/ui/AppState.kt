@@ -8,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.horizon.game.data.GameScanner
+import com.horizon.game.data.LocalGame
+import com.horizon.game.data.LocalGames
+import com.horizon.game.data.UiSounds
 import com.horizon.game.data.PackStore
 import com.horizon.game.data.Prefs
 import com.horizon.game.domain.model.Game
@@ -56,6 +59,42 @@ class AppState(private val prefs: Prefs) {
 
     val notificationsEnabled = mutableStateOf(prefs.bool("notifications", true))
     val reduceAnimations = mutableStateOf(prefs.bool("reduce_animations", false))
+
+    /** Sons d'interface (déplacement et validation). */
+    val soundsEnabled = mutableStateOf(prefs.bool("sounds", true))
+
+    /** Mode graphique : quality, balanced ou performance. Réglage de l'interface ; les jeux le liront quand le moteur sera intégré. */
+    val graphicsMode = mutableStateOf(prefs.string("graphics_mode", "balanced"))
+
+    /** Animations réduites, par réglage du joueur ou par le mode Performance. */
+    val lightEffects: Boolean
+        get() = reduceAnimations.value || graphicsMode.value == "performance"
+
+    /** Jeux que le joueur possède lui-même, lancés avec un émulateur déjà installé. */
+    val localGames: SnapshotStateList<LocalGame> =
+        mutableStateListOf<LocalGame>().apply { addAll(LocalGames.load(prefs)) }
+
+    fun addLocalGame(game: LocalGame) {
+        localGames.removeAll { it.uri == game.uri }
+        localGames.add(game)
+        LocalGames.save(prefs, localGames.toList())
+    }
+
+    fun removeLocalGame(uri: String) {
+        localGames.removeAll { it.uri == uri }
+        LocalGames.save(prefs, localGames.toList())
+    }
+
+    fun setSounds(value: Boolean) {
+        soundsEnabled.value = value
+        UiSounds.enabled = value
+        prefs.saveBool("sounds", value)
+    }
+
+    fun setGraphicsMode(mode: String) {
+        graphicsMode.value = mode
+        prefs.saveString("graphics_mode", mode)
+    }
 
     /** Couleur d'ambiance du fond animé (jeu sélectionné sur l'accueil), null = bleu HORIZON. */
     val accent = mutableStateOf<androidx.compose.ui.graphics.Color?>(null)

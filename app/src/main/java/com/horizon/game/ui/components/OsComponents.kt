@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -33,6 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,7 +48,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.horizon.game.data.UiSounds
 import com.horizon.game.ui.theme.HorizonBlue
+import com.horizon.game.ui.theme.HorizonOnSurfaceMuted
 import com.horizon.game.ui.theme.HorizonOnSurface
 import com.horizon.game.ui.theme.HorizonRed
 
@@ -97,8 +104,11 @@ fun Modifier.osClickable(
         }
         .clip(shape)
         .then(if (focused) Modifier.border(2.dp, HorizonBlue, shape) else Modifier)
-        .onFocusChanged { focused = it.isFocused }
-        .clickable(onClick = onClick)
+        .onFocusChanged {
+            if (it.isFocused && !focused) UiSounds.tick()
+            focused = it.isFocused
+        }
+        .clickable(onClick = { UiSounds.confirm(); onClick() })
 }
 
 /** Tuile de jeu : visuel, titre, badge d'état et favori. */
@@ -113,13 +123,14 @@ fun GameTile(
     favorite: Boolean = false,
     highlighted: Boolean = false,
     reduce: Boolean = false,
+    activeScale: Float = 1.07f,
     onFocus: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val active = focused || highlighted
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.07f else 1f,
+        targetValue = if (active) activeScale else 1f,
         animationSpec = tween(if (reduce) 0 else 160),
         label = "tileScale"
     )
@@ -127,6 +138,15 @@ fun GameTile(
     Box(
         modifier
             .aspectRatio(0.78f)
+            .drawBehind {
+                if (active) {
+                    val corner = CornerRadius(22.dp.toPx())
+                    val outer = 10.dp.toPx()
+                    drawRoundRect(HorizonBlue.copy(alpha = 0.10f), Offset(-outer, -outer), Size(size.width + 2 * outer, size.height + 2 * outer), corner)
+                    val inner = 5.dp.toPx()
+                    drawRoundRect(HorizonBlue.copy(alpha = 0.18f), Offset(-inner, -inner), Size(size.width + 2 * inner, size.height + 2 * inner), corner)
+                }
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -134,10 +154,11 @@ fun GameTile(
             .clip(shape)
             .then(if (active) Modifier.border(2.dp, HorizonBlue, shape) else Modifier)
             .onFocusChanged {
+                if (it.isFocused && !focused) UiSounds.tick()
                 focused = it.isFocused
                 if (it.isFocused) onFocus?.invoke()
             }
-            .clickable(onClick = onClick)
+            .clickable(onClick = { UiSounds.confirm(); onClick() })
     ) {
         GameCover(title, seed, Modifier.fillMaxSize(), symbol)
         if (badge != null) {
@@ -226,4 +247,41 @@ fun StatusPill(text: String, color: Color = HorizonRed, modifier: Modifier = Mod
             .border(1.dp, color, RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 3.dp)
     )
+}
+
+/** Choix du mode graphique : Qualité, Équilibré ou Performance. */
+@Composable
+fun GraphicsModePicker(mode: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Mode graphique", style = MaterialTheme.typography.labelLarge, color = HorizonOnSurfaceMuted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("quality" to "Qualité", "balanced" to "Équilibré", "performance" to "Performance").forEach { (id, label) ->
+                val selected = id == mode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .osClickable(RoundedCornerShape(10.dp)) { onChange(id) }
+                        .background(if (selected) HorizonBlue.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.06f))
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = HorizonOnSurface
+                    )
+                }
+            }
+        }
+        Text(
+            when (mode) {
+                "quality" -> "Interface au maximum, écran à 60 images par seconde."
+                "performance" -> "Fréquence d'écran la plus haute, effets de fond réduits."
+                else -> "Réglage automatique de l'appareil."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = HorizonOnSurfaceMuted
+        )
+    }
 }

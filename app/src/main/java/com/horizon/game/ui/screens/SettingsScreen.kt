@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.horizon.game.BuildConfig
 import com.horizon.game.ui.AppState
+import com.horizon.game.ui.components.GraphicsModePicker
 import com.horizon.game.ui.components.OsSwitchRow
 import com.horizon.game.ui.components.osClickable
 import com.horizon.game.ui.theme.HorizonBlue
@@ -84,6 +85,13 @@ fun SettingsScreen(
         ) {
             when (section) {
                 0 -> {
+                    GraphicsModePicker(appState.graphicsMode.value) { appState.setGraphicsMode(it) }
+                    Text(
+                        "Ce mode règle l'interface. Il s'appliquera aussi aux jeux quand le moteur de jeu HORIZON sera intégré.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = HorizonOnSurfaceMuted
+                    )
+                    OsSwitchRow("Sons de l'interface", appState.soundsEnabled.value) { appState.setSounds(it) }
                     OsSwitchRow("Réduire les animations", appState.reduceAnimations.value) {
                         appState.setReduceAnimations(it)
                     }
@@ -153,7 +161,7 @@ fun SettingsScreen(
                 }
                 else -> {
                     Info("Application", "HORIZON GAME")
-                    Info("Version", "0.5.0 (Lot 3)")
+                    Info("Version", "0.8.0")
                     Info("Identifiant", "com.horizon.game")
                 }
             }

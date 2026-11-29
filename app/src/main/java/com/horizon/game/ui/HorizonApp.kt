@@ -2,9 +2,11 @@ package com.horizon.game.ui
 
 import android.app.Activity
 import android.content.Context
+import android.media.AudioManager
 import android.os.BatteryManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -37,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +66,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.horizon.game.data.Prefs
+import com.horizon.game.data.UiSounds
+import com.horizon.game.ui.components.GraphicsModePicker
+import com.horizon.game.ui.components.StatusPill
 import com.horizon.game.ui.components.OsSwitchRow
 import com.horizon.game.ui.components.osClickable
 import com.horizon.game.ui.screens.ControllerScreen
@@ -156,6 +162,15 @@ fun HorizonApp(resumeTick: Int) {
         }
     }
 
+    // Sons d'interface et fréquence d'écran selon le mode graphique.
+    LaunchedEffect(Unit) {
+        UiSounds.init(context)
+        UiSounds.enabled = appState.soundsEnabled.value
+    }
+    LaunchedEffect(appState.graphicsMode.value) {
+        applyRefreshRate(context as? Activity, appState.graphicsMode.value)
+    }
+
     // Catalogue : rechargé au retour dans l'application et quand l'adresse du serveur change.
     LaunchedEffect(resumeTick, auth.serverUrl, auth.user?.id) { catalogVm.refresh() }
     LaunchedEffect(catalogVm.owned) {
@@ -173,7 +188,7 @@ fun HorizonApp(resumeTick: Int) {
     Box(Modifier.fillMaxSize().background(HorizonBackground)) {
         com.horizon.game.ui.components.HorizonBackdrop(
             accent = appState.accent.value,
-            reduce = appState.reduceAnimations.value
+            reduce = appState.lightEffects
         )
         Column(
             Modifier
@@ -184,6 +199,8 @@ fun HorizonApp(resumeTick: Int) {
                 StatusBar(
                     title = sectionTitle(route),
                     status = status,
+                    mode = appState.graphicsMode.value,
+                    player = auth.user?.displayName,
                     onOpenPanel = { panelOpen = true }
                 )
             }
@@ -194,7 +211,11 @@ fun HorizonApp(resumeTick: Int) {
                 NavHost(
                     navController = navController,
                     startDestination = Routes.SPLASH,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    enterTransition = { fadeIn(tween(if (appState.lightEffects) 0 else 240)) },
+                    exitTransition = { fadeOut(tween(if (appState.lightEffects) 0 else 140)) },
+                    popEnterTransition = { fadeIn(tween(if (appState.lightEffects) 0 else 240)) },
+                    popExitTransition = { fadeOut(tween(if (appState.lightEffects) 0 else 140)) }
                 ) {
                     composable(Routes.SPLASH) {
                         SplashScreen(onFinished = {
@@ -323,7 +344,7 @@ private fun rememberStatus(): String {
 }
 
 @Composable
-private fun StatusBar(title: String, status: String, onOpenPanel: () -> Unit) {
+private fun StatusBar(title: String, status: String, mode: String, player: String?, onOpenPanel: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -339,6 +360,13 @@ private fun StatusBar(title: String, status: String, onOpenPanel: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Text(title, color = HorizonOnSurfaceMuted, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.weight(1f))
+        if (mode == "performance") StatusPill("PERFORMANCE", HorizonBlue)
+        if (mode == "quality") StatusPill("QUALITÉ", HorizonBlue)
+        if (mode != "balanced") Spacer(Modifier.width(12.dp))
+        if (player != null) {
+            Text(player, color = HorizonOnSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Spacer(Modifier.width(12.dp))
+        }
         Text(status, color = HorizonOnSurface, style = MaterialTheme.typography.labelLarge)
         IconButton(onClick = onOpenPanel) {
             Icon(Icons.Filled.Tune, contentDescription = "Centre de contrôle", tint = HorizonOnSurface)
@@ -401,14 +429,46 @@ private fun ControlCenter(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Centre de contrôle", style = MaterialTheme.typography.titleLarge, color = HorizonOnSurface)
-        OsSwitchRow("Notifications", appState.notificationsEnabled.value) { appState.setNotifications(it) }
-        OsSwitchRow("Réduire les animations", appState.reduceAnimations.value) { appState.setReduceAnimations(it) }
-        Spacer(Modifier.height(4.dp))
-        OutlinedButton(onClick = onOpenController, modifier = Modifier.fillMaxWidth()) { Text("Manette") }
-        OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Tous les réglages") }
-        Spacer(Modifier.weight(1f))
-        OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Fermer") }
+        val context = LocalContext.current
+        val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+        val maxVolume = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+        var volume by remember { mutableStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
+        var brightness by remember {
+            mutableStateOf(((context as? Activity)?.window?.attributes?.screenBrightness ?: -1f).let { if (it < 0f) 0.7f else it })
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Centre de contrôle", style = MaterialTheme.typography.titleLarge, color = HorizonOnSurface)
+            Text("Volume", style = MaterialTheme.typography.labelLarge, color = HorizonOnSurfaceMuted)
+            Slider(
+                value = volume,
+                onValueChange = {
+                    volume = it
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt().coerceIn(0, maxVolume), 0)
+                },
+                valueRange = 0f..maxVolume.toFloat()
+            )
+            Text("Luminosité", style = MaterialTheme.typography.labelLarge, color = HorizonOnSurfaceMuted)
+            Slider(
+                value = brightness,
+                onValueChange = {
+                    brightness = it
+                    (context as? Activity)?.window?.let { w ->
+                        val lp = w.attributes
+                        lp.screenBrightness = it.coerceIn(0.05f, 1f)
+                        w.attributes = lp
+                    }
+                },
+                valueRange = 0.05f..1f
+            )
+            GraphicsModePicker(appState.graphicsMode.value) { appState.setGraphicsMode(it) }
+            OsSwitchRow("Sons de l'interface", appState.soundsEnabled.value) { appState.setSounds(it) }
+            OsSwitchRow("Notifications", appState.notificationsEnabled.value) { appState.setNotifications(it) }
+            OsSwitchRow("Réduire les animations", appState.reduceAnimations.value) { appState.setReduceAnimations(it) }
+            Spacer(Modifier.height(4.dp))
+            OutlinedButton(onClick = onOpenController, modifier = Modifier.fillMaxWidth()) { Text("Manette") }
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Tous les réglages") }
+            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Fermer") }
+        }
     }
 }
 
@@ -417,5 +477,23 @@ private fun NavHostController.navigateTopLevel(route: String) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
+    }
+}
+
+/** Qualité : 60 Hz. Performance : la fréquence la plus haute de l'écran. Équilibré : au choix du système. */
+@Suppress("DEPRECATION")
+private fun applyRefreshRate(activity: Activity?, mode: String) {
+    val window = activity?.window ?: return
+    try {
+        val best = activity.windowManager.defaultDisplay.supportedModes.maxOfOrNull { it.refreshRate } ?: 60f
+        val lp = window.attributes
+        lp.preferredRefreshRate = when (mode) {
+            "performance" -> best
+            "quality" -> 60f.coerceAtMost(best)
+            else -> 0f
+        }
+        window.attributes = lp
+    } catch (e: Exception) {
+        // Appareil sans choix de fréquence : on garde le réglage du système.
     }
 }

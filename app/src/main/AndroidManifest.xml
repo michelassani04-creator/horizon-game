@@ -19,6 +19,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Émulateurs connus, pour proposer « Jouer » aux jeux locaux du joueur. Rien d'autre n'est lu. -->
+        <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="com.github.stenzek.duckstation" />
     </queries>
 
     <application
